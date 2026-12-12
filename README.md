@@ -193,7 +193,9 @@ $deleted = DocumentationUser::anonymizeAndDeleteQuery(
 );
 ```
 
-Pass an unpaginated query for the same model that includes its primary key. Queries using unions are rejected. The batch groups filter conditions before adding the primary-key cursor, so a refused row in an `orWhere()` cannot block later rows. Each soft delete reloads the full row in its own transaction. Refused deletions are skipped and the return value counts successful deletions. An exception stops the batch, while previous successful transactions remain committed.
+Pass an unpaginated query for the same model that includes its primary key. Queries using unions are rejected. The batch groups filter conditions before adding the primary-key cursor, so a refused row in an `orWhere()` cannot block later rows. For joins, select the target model's own primary key.
+
+Each candidate gets a separate transaction. The locking read checks the original filters and reloads the full row before any anonymization or deletion. A row that disappeared or no longer matches is skipped without invoking deletion observers. The result counts successful deletions only. A veto skips the row. An exception stops the batch while earlier commits remain in place.
 
 Direct `Model::where(...)->delete()`, SQL deletes, and database cascades do not run the anonymizer. Only attributes declared in the model's rules are transformed.
 

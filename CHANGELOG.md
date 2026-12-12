@@ -4,6 +4,7 @@ All notable changes to this package are documented here.
 
 ## Unreleased
 
+- Recheck batch filters under the row lock before soft or permanent deletion. Skip stale candidates and qualify the primary key when a query includes joins.
 - Added a reproducible in-memory benchmark for Artisan runs and batch soft deletion, including full-row verification and a small CI sample.
 - Added `anonymizer:run` for date-filtered batches with progress, confirmation, count-only previews and optional encrypted queue jobs. Workers recheck eligibility before each write.
 - Anonymize explicitly owned one-to-one, one-to-many and polymorphic relations in the root transaction. Preview their replacements, keep ownership filters intact and process cycles once.
