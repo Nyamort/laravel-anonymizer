@@ -135,6 +135,12 @@ trait Anonymize
 
     public function anonymizeAndDelete(): ?bool
     {
+        return $this->deleteIfSelected(null);
+    }
+
+    /** @param Builder<static>|null $selection */
+    private function deleteIfSelected(?Builder $selection): ?bool
+    {
         if (! $this->exists) {
             return parent::delete();
         }
@@ -154,7 +160,7 @@ trait Anonymize
                 }
 
                 return $deleted;
-            }, refresh: $softDelete);
+            }, refresh: $softDelete || $selection !== null, selection: $selection);
         } catch (DeletionCancelled) {
             return false;
         }
@@ -173,17 +179,17 @@ trait Anonymize
 
         $batch = ModelQuery::grouped($query)->reorder();
         $deleted = 0;
-        $batch->chunkById($chunkSize, function (Collection $models) use (&$deleted): void {
+        $batch->chunkById($chunkSize, function (Collection $models) use ($batch, &$deleted): void {
             foreach ($models as $model) {
                 if ($model->getKey() === null) {
                     throw new InvalidArgumentException('Batch deletion requires the primary key.');
                 }
 
-                if ($model->anonymizeAndDelete()) {
+                if ($model->deleteIfSelected($batch)) {
                     $deleted++;
                 }
             }
-        });
+        }, $batch->getModel()->getQualifiedKeyName(), $batch->getModel()->getKeyName());
 
         return $deleted;
     }

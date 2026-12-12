@@ -3,6 +3,7 @@
 namespace Nyamort\LaravelAnonymizer\Concerns;
 
 use Closure;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use InvalidArgumentException;
@@ -19,9 +20,10 @@ trait ManagesAnonymizationTransactions
      * @template T
      *
      * @param  Closure(): T  $operation
-     * @return T
+     * @param  Builder<static>|null  $selection
+     * @return T|null
      */
-    private function anonymizationTransaction(Closure $operation, bool $refresh = true): mixed
+    private function anonymizationTransaction(Closure $operation, bool $refresh = true, ?Builder $selection = null): mixed
     {
         $attributes = $this->getAttributes();
         $original = $this->getRawOriginal();
@@ -32,9 +34,9 @@ trait ManagesAnonymizationTransactions
         $relations = $this->getRelations();
 
         try {
-            return $this->getConnection()->transaction(function () use ($operation, $refresh) {
-                if ($refresh && $this->exists) {
-                    $this->lockAnonymizationRow();
+            return $this->getConnection()->transaction(function () use ($operation, $refresh, $selection) {
+                if ($refresh && $this->exists && ! $this->lockAnonymizationRow($selection)) {
+                    return null;
                 }
 
                 return $operation();
@@ -60,21 +62,33 @@ trait ManagesAnonymizationTransactions
         }
     }
 
-    private function lockAnonymizationRow(): void
+    /** @param Builder<static>|null $selection */
+    private function lockAnonymizationRow(?Builder $selection): bool
     {
-        if ($this->getKeyForSelectQuery() === null) {
+        $key = $this->getKeyForSelectQuery();
+        if ($key === null) {
             throw new InvalidArgumentException('Anonymizing an existing model requires its primary key.');
         }
 
-        // Refresh the baseline used for dirty checks without firing retrieved observers.
-        $row = $this->setKeysForSelectQuery($this->newModelQuery())->lockForUpdate()->toBase()->first();
+        // A batch candidate can change or disappear before its turn. Check the
+        // complete predicate in the locking read, without firing retrieved twice.
+        $query = $selection === null
+            ? $this->setKeysForSelectQuery($this->newModelQuery())
+            : (clone $selection)->select($this->qualifyColumn('*'))->whereKey($key);
+        $row = $query->lockForUpdate()->toBase()->first();
 
         if ($row === null) {
+            if ($selection !== null) {
+                return false;
+            }
+
             throw (new ModelNotFoundException)->setModel(static::class);
         }
 
         $dirty = $this->getDirty();
         $this->setRawAttributes((array) $row, true);
         $this->setRawAttributes(array_replace((array) $row, $dirty));
+
+        return true;
     }
 }
