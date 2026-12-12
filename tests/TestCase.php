@@ -45,9 +45,10 @@ class TestCase extends Orchestra
             'prefix' => '',
         ]);
 
+        $schema = Schema::connection('testing');
         collect(['users', 'custom_users'])
-            ->each(function (string $table) use ($external): void {
-                Schema::create($table, function (Blueprint $table): void {
+            ->each(function (string $table) use ($external, $schema): void {
+                $schema->create($table, function (Blueprint $table): void {
                     $table->id();
                     $table->string('name');
                     $table->string('email')->unique();
@@ -59,7 +60,7 @@ class TestCase extends Orchestra
                 });
 
                 if ($external) {
-                    $this->beforeApplicationDestroyed(fn () => Schema::drop($table));
+                    $this->beforeApplicationDestroyed(fn () => $schema->drop($table));
                 }
             });
     }
