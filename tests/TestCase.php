@@ -19,6 +19,20 @@ class TestCase extends Orchestra
         );
     }
 
+    protected function tearDown(): void
+    {
+        $connections = $this->app['db']->getConnections();
+
+        try {
+            parent::tearDown();
+        } finally {
+            // Drop this test's tables first, then release every PDO handle, including the competing writer.
+            foreach ($connections as $connection) {
+                $connection->disconnect();
+            }
+        }
+    }
+
     protected function getPackageProviders($app)
     {
         return [

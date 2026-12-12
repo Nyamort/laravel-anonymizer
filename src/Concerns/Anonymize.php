@@ -10,6 +10,8 @@ use Nyamort\LaravelAnonymizer\Exceptions\AnonymizationSaveFailed;
 use Nyamort\LaravelAnonymizer\Exceptions\DeletionCancelled;
 use Nyamort\LaravelAnonymizer\Exceptions\InvalidAnonymizationRule;
 use Nyamort\LaravelAnonymizer\LaravelAnonymizer;
+use Nyamort\LaravelAnonymizer\Support\AnonymizationRun;
+use Nyamort\LaravelAnonymizer\Support\ModelQuery;
 
 /**
  * @mixin Model
@@ -31,6 +33,12 @@ trait Anonymize
         return null;
     }
 
+    /** @return list<string> */
+    protected function anonymizationRelations(): array
+    {
+        return [];
+    }
+
     public function isAnonymized(): bool
     {
         $column = $this->anonymizedAtColumn();
@@ -41,10 +49,7 @@ trait Anonymize
     /** @return array<string, mixed> */
     public function previewAnonymization(bool $force = false): array
     {
-        $copy = clone $this;
-        $rules = $copy->pendingAnonymizationRules($force);
-
-        return $rules === null ? [] : app(LaravelAnonymizer::class)->preview($copy, $rules);
+        return (clone $this)->runAnonymization(new AnonymizationRun($force, preview: true));
     }
 
     public function anonymize(bool $save = true, bool $force = false): void
@@ -57,7 +62,7 @@ trait Anonymize
             return;
         }
 
-        $this->anonymizationTransaction(fn () => $this->persistAnonymization($force));
+        $this->anonymizationTransaction(fn () => $this->runAnonymization(new AnonymizationRun($force)));
     }
 
     /** @return array<string, mixed>|null */
@@ -84,9 +89,27 @@ trait Anonymize
         return ! $force && $this->isAnonymized() ? null : $rules;
     }
 
-    private function persistAnonymization(bool $force = false): void
+    /**
+     * @internal Called on a locked model or a copy used for previews.
+     *
+     * @return array<string, mixed>
+     */
+    public function runAnonymization(AnonymizationRun $run): array
     {
-        if (($rules = $this->pendingAnonymizationRules($force)) !== null) {
+        if (! $run->enter($this)) {
+            return [];
+        }
+
+        $rules = $this->pendingAnonymizationRules($run->force);
+        $related = $run->related($this, $this->anonymizationRelations());
+
+        if ($run->preview) {
+            $values = $rules === null ? [] : app(LaravelAnonymizer::class)->preview($this, $rules);
+
+            return $values + $related;
+        }
+
+        if ($rules !== null) {
             app(LaravelAnonymizer::class)->anonymize($this, $rules);
 
             if (($column = $this->anonymizedAtColumn()) !== null) {
@@ -101,6 +124,8 @@ trait Anonymize
         if (isset(get_object_vars($this)['previous'])) {
             $this->previous = [];
         }
+
+        return [];
     }
 
     public function delete(): ?bool
@@ -119,7 +144,7 @@ trait Anonymize
         try {
             return $this->anonymizationTransaction(function () use ($softDelete): ?bool {
                 if ($softDelete) {
-                    $this->persistAnonymization();
+                    $this->runAnonymization(new AnonymizationRun);
                 }
 
                 $deleted = parent::delete();
@@ -146,20 +171,7 @@ trait Anonymize
             throw new InvalidArgumentException('Use a query for this model and a positive chunk size.');
         }
 
-        if ($query->getQuery()->limit !== null || $query->getQuery()->offset !== null) {
-            throw new InvalidArgumentException('Batch deletion requires an unpaginated query. Filter by primary keys instead of using limit or offset.');
-        }
-
-        $batch = (clone $query)->reorder();
-        $conditions = $batch->getQuery();
-
-        // Apply the ID cursor to the entire predicate, including ungrouped ORs.
-        if ($conditions->wheres !== []) {
-            $batch->setQuery($conditions->cloneWithout(['wheres'])
-                ->cloneWithoutBindings(['where'])
-                ->addNestedWhereQuery($conditions));
-        }
-
+        $batch = ModelQuery::grouped($query)->reorder();
         $deleted = 0;
         $batch->chunkById($chunkSize, function (Collection $models) use (&$deleted): void {
             foreach ($models as $model) {
