@@ -197,6 +197,25 @@ Pass an unpaginated query for the same model that includes its primary key. Quer
 
 Direct `Model::where(...)->delete()`, SQL deletes, and database cascades do not run the anonymizer. Only attributes declared in the model's rules are transformed.
 
+## Running a retention policy with Artisan
+
+Start by previewing the records that match your retention policy. The command keeps rows in place and applies the model's rules and declared relations.
+
+```bash
+php artisan anonymizer:run 'App\Models\User' --before=2024-01-01 --dry-run
+php artisan anonymizer:run 'App\Models\User' --before=2024-01-01 --chunk=200
+php artisan anonymizer:run 'App\Models\User' --before=2024-01-01 --column=last_seen_at --queue
+```
+
+By default, the command selects rows whose creation timestamp is strictly earlier than the given date. The cutoff is exclusive, interpreted by the database at the start of that date. Null timestamps and records hidden by the model's global scopes are excluded. Use `--column` to choose another date or timestamp. The command reads rows in primary-key order in groups of 100 by default and displays progress.
+
+- `--dry-run` evaluates previews and reports counts without displaying attribute values, saving changes or dispatching jobs. Use it separately from `--queue`.
+- Both writes and dispatch require confirmation. `--force` skips the prompt for unattended runs. It respects anonymization markers.
+- Each root and its descendants share a transaction. The cutoff and global scopes are rechecked when locking a row. A synchronous error stops the run and earlier commits remain in place. The processed count includes eligible roots that already had markers.
+- `--queue` dispatches one job per selected key through Laravel's default queue. Jobs request Laravel payload encryption and carry only the model class, connection name, key and cutoff criteria. Use an asynchronous queue connection and a running worker for background processing. The sync driver executes jobs immediately. The dispatch count tracks jobs sent to the queue.
+
+Configure the worker with the same database and tenant context as the command. Use per-model markers to make retries safe for random or hashing strategies. A queued job skips a row that was deleted or became ineligible after dispatch.
+
 ## Built-in strategies
 
 | Alias | Result |

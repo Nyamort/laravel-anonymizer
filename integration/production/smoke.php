@@ -3,6 +3,7 @@
 require __DIR__.'/vendor/autoload.php';
 
 use Illuminate\Config\Repository;
+use Illuminate\Console\Application as Artisan;
 use Illuminate\Database\DatabaseServiceProvider;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -75,6 +76,16 @@ $user = ProductionUser::create([
 $service = $app->make(LaravelAnonymizer::class);
 if ($service->preview($user, ['meta.city' => 'null']) !== ['meta.city' => null] || $user->meta['city'] !== 'Paris') {
     throw new RuntimeException('JSON previews should leave the original attributes intact.');
+}
+
+$artisan = new Artisan($app, $app['events'], $app->version());
+$status = $artisan->call('anonymizer:run', [
+    'model' => ProductionUser::class,
+    '--before' => '2099-01-01',
+    '--dry-run' => true,
+]);
+if ($status !== 0 || ! str_contains($artisan->output(), 'planned replacements') || $user->fresh()->name !== 'Jane Doe') {
+    throw new RuntimeException('The Artisan preview should run without modifying records.');
 }
 
 $user->deleteQuietly();

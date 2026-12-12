@@ -4,6 +4,7 @@ All notable changes to this package are documented here.
 
 ## Unreleased
 
+- Added `anonymizer:run` for date-filtered batches with progress, confirmation, count-only previews and optional encrypted queue jobs. Workers recheck eligibility before each write.
 - Anonymize explicitly owned one-to-one, one-to-many and polymorphic relations in the root transaction. Preview their replacements, keep ownership filters intact and process cycles once.
 - Target individual array-cast JSON fields with dot paths, indices and wildcards. Invalid or overlapping rules now report their paths.
 - Preview replacements on a copy with `previewAnonymization()` and leave explicit `keep` rules unchanged.
