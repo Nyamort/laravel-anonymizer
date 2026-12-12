@@ -4,6 +4,7 @@ parameters:
         - src
         - config
         - tests/Fixtures
+        - benchmarks
     tmpDir: build/phpstan
     checkOctaneCompatibility: true
     checkModelProperties: true
