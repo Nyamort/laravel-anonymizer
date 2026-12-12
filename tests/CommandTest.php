@@ -132,6 +132,14 @@ it('rejects invalid filters and options before writing or dispatching', function
     'ambiguous mode' => [['--dry-run' => true, '--queue' => true]],
 ]);
 
+it('requires a cutoff even when confirmation is skipped', function () {
+    $user = createRetentionUser('private@example.test');
+    $result = Artisan::call('anonymizer:run', ['model' => MarkedUser::class, '--force' => true]);
+    expect($result)->toBe(Command::INVALID)
+        ->and(Artisan::output())->toContain('--before=YYYY-MM-DD')
+        ->and($user->fresh()->isAnonymized())->toBeFalse();
+});
+
 it('rechecks eligibility and soft deletion when a queued job is handled', function () {
     Queue::fake();
     $changed = createRetentionUser('changed@example.test');

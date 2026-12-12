@@ -18,7 +18,16 @@ final readonly class AnonymizationSelection
 
     private ?string $connection;
 
-    public function __construct(string $modelClass, public string $before, ?string $column = null)
+    public static function fromInput(mixed $modelClass, mixed $before, mixed $column): self
+    {
+        if (! is_string($modelClass) || ! is_string($before) || ($column !== null && ! is_string($column))) {
+            throw new InvalidArgumentException('Provide a model class and a cutoff using --before=YYYY-MM-DD.');
+        }
+
+        return new self($modelClass, $before, $column);
+    }
+
+    private function __construct(string $modelClass, public string $before, ?string $column)
     {
         if (! is_subclass_of($modelClass, Model::class)
             || ! (new ReflectionClass($modelClass))->isInstantiable()

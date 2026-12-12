@@ -36,10 +36,8 @@ final class AnonymizeCommand extends Command
         }
 
         try {
-            $selection = new AnonymizationSelection(
-                (string) $this->argument('model'),
-                (string) $this->option('before'),
-                $this->option('column')
+            $selection = AnonymizationSelection::fromInput(
+                $this->argument('model'), $this->option('before'), $this->option('column')
             );
             $query = $selection->query();
         } catch (InvalidArgumentException $exception) {
