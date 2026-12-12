@@ -2,6 +2,8 @@
 
 namespace Nyamort\LaravelAnonymizer;
 
+use Illuminate\Console\Command;
+use Nyamort\LaravelAnonymizer\Commands\AnonymizeCommand;
 use Spatie\LaravelPackageTools\Package;
 use Spatie\LaravelPackageTools\PackageServiceProvider;
 
@@ -12,6 +14,10 @@ class LaravelAnonymizerServiceProvider extends PackageServiceProvider
         $package
             ->name('laravel-anonymizer')
             ->hasConfigFile();
+
+        if ($this->app->runningInConsole() && class_exists(Command::class)) {
+            $package->hasCommand(AnonymizeCommand::class);
+        }
     }
 
     public function packageRegistered(): void

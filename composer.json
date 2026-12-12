@@ -34,6 +34,10 @@
         "phpstan/phpstan-deprecation-rules": "^2.0",
         "phpstan/phpstan-phpunit": "^2.0"
     },
+    "suggest": {
+        "illuminate/console": "Provides the anonymizer:run Artisan command outside a full Laravel installation.",
+        "illuminate/queue": "Provides queued processing for anonymizer:run --queue."
+    },
     "autoload": {
         "psr-4": {
             "Nyamort\\LaravelAnonymizer\\": "src/"
