@@ -67,7 +67,9 @@ $user->anonymize();      // Transform and save quietly.
 $user->anonymize(false); // Transform in memory only.
 ```
 
-Manual saving follows normal Eloquent semantics and also persists any other dirty attributes on the model. Calling anonymization again regenerates random values and hashes the current values again.
+Saving an existing model reloads its row inside a transaction, using `lockForUpdate()` on databases that support row locks. Rules see the latest stored attributes plus any pending local edits. As with a regular Eloquent save, other dirty attributes are persisted too. Calling anonymization again regenerates random values and hashes the current values again.
+
+If a save fails, the transaction rolls back and the instance recovers its previous state, including unsaved edits. A save that returns `false` raises `AnonymizationSaveFailed`. A missing row raises `ModelNotFoundException`. After a successful write, the package clears Eloquent's `getPrevious()` history where available, before deletion observers run. In-memory transformations leave the original attributes available until saved.
 
 ## Deletion
 
@@ -95,7 +97,7 @@ $deleted = DocumentationUser::anonymizeAndDeleteQuery(
 );
 ```
 
-Pass a query for the same model that selects its complete attributes, including the primary key, without limit or offset. Models are processed in primary-key order. Each model has its own transaction. Refused deletions are skipped; the return value counts successful deletions. An exception stops the batch, while previous successful transactions remain committed.
+Pass an unpaginated query for the same model that includes its primary key. The batch groups filter conditions before adding the primary-key cursor, so a refused row in an `orWhere()` cannot block later rows. Each soft delete reloads the full row in its own transaction. Refused deletions are skipped and the return value counts successful deletions. An exception stops the batch, while previous successful transactions remain committed.
 
 Direct `Model::where(...)->delete()`, SQL deletes, and database cascades do not run the anonymizer. Only attributes declared in the model's rules are transformed.
 
@@ -186,7 +188,9 @@ composer analyse
 composer format:check
 ```
 
-The regression suite covers failed and refused deletions, nested transactions, quiet/permanent deletion, batches, custom aliases, literal values, casts, and README examples.
+The regression suite covers failed and refused deletions, nested transactions, quiet/permanent deletion, batches, custom aliases, literal values, casts, and README examples. Static analysis runs at PHPStan level 8.
+
+Tests default to SQLite in memory. CI also runs the suite and a two-connection lock test on MySQL and PostgreSQL. To use a disposable local database, create `anonymizer_test` on `127.0.0.1`, grant the `tester` user access and set `ANONYMIZER_TEST_DRIVER` (`mysql` or `pgsql`), `ANONYMIZER_TEST_PASSWORD` and optionally `ANONYMIZER_TEST_PORT`. Each test uses randomly prefixed tables and drops them on teardown.
 
 To verify a consumer installation without development dependencies:
 

@@ -28,15 +28,25 @@ class TestCase extends Orchestra
 
     public function getEnvironmentSetUp($app)
     {
+        $driver = getenv('ANONYMIZER_TEST_DRIVER') ?: 'sqlite';
+        $external = in_array($driver, ['mysql', 'pgsql'], true);
         config()->set('database.default', 'testing');
-        config()->set('database.connections.testing', [
+        config()->set('database.connections.testing', $external ? [
+            'driver' => $driver,
+            'host' => '127.0.0.1',
+            'port' => getenv('ANONYMIZER_TEST_PORT') ?: ($driver === 'pgsql' ? 5432 : 3306),
+            'database' => 'anonymizer_test',
+            'username' => 'tester',
+            'password' => getenv('ANONYMIZER_TEST_PASSWORD'),
+            'prefix' => 'test_'.bin2hex(random_bytes(6)).'_',
+        ] : [
             'driver' => 'sqlite',
             'database' => ':memory:',
             'prefix' => '',
         ]);
 
         collect(['users', 'custom_users'])
-            ->each(function (string $table): void {
+            ->each(function (string $table) use ($external): void {
                 Schema::create($table, function (Blueprint $table): void {
                     $table->id();
                     $table->string('name');
@@ -47,6 +57,10 @@ class TestCase extends Orchestra
                     $table->timestamps();
                     $table->softDeletes();
                 });
+
+                if ($external) {
+                    $this->beforeApplicationDestroyed(fn () => Schema::drop($table));
+                }
             });
     }
 }

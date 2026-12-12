@@ -32,7 +32,12 @@ it('rolls back anonymization when a deleting listener vetoes deletion', function
 it('rolls back anonymization when the deletion query fails', function () {
     $user = User::create(['name' => 'Jane Doe', 'email' => 'jane@example.com']);
     $attributes = $user->getAttributes();
-    DB::unprepared("CREATE TRIGGER reject_soft_delete BEFORE UPDATE OF deleted_at ON users WHEN NEW.deleted_at IS NOT NULL BEGIN SELECT RAISE(ABORT, 'blocked deletion'); END;");
+    if (DB::getDriverName() === 'sqlite') {
+        DB::unprepared("CREATE TRIGGER reject_soft_delete BEFORE UPDATE OF deleted_at ON users WHEN NEW.deleted_at IS NOT NULL BEGIN SELECT RAISE(ABORT, 'blocked deletion'); END;");
+    } else {
+        $table = DB::getQueryGrammar()->wrapTable('users');
+        DB::statement("ALTER TABLE $table ADD CHECK (deleted_at IS NULL)");
+    }
 
     expect(fn () => $user->delete())->toThrow(QueryException::class);
     expect($user->getAttributes())->toBe($attributes);

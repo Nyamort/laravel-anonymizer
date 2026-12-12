@@ -6,15 +6,17 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use InvalidArgumentException;
+use Nyamort\LaravelAnonymizer\Exceptions\AnonymizationSaveFailed;
 use Nyamort\LaravelAnonymizer\Exceptions\DeletionCancelled;
 use Nyamort\LaravelAnonymizer\LaravelAnonymizer;
-use Throwable;
 
 /**
  * @mixin Model
  */
 trait Anonymize
 {
+    use ManagesAnonymizationTransactions;
+
     /**
      * @return array<string, mixed>
      */
@@ -25,10 +27,25 @@ trait Anonymize
 
     public function anonymize(bool $save = true): void
     {
-        app(LaravelAnonymizer::class)->anonymize($this, $this->anonymizationRules());
+        if (! $save) {
+            app(LaravelAnonymizer::class)->anonymize($this, $this->anonymizationRules());
 
-        if ($save) {
-            $this->saveQuietly();
+            return;
+        }
+
+        $this->anonymizationTransaction($this->persistAnonymization(...));
+    }
+
+    private function persistAnonymization(): void
+    {
+        $this->anonymize(false);
+
+        if (! $this->saveQuietly()) {
+            throw new AnonymizationSaveFailed('The model refused to save its anonymized attributes.');
+        }
+
+        if (isset(get_object_vars($this)['previous'])) {
+            $this->previous = [];
         }
     }
 
@@ -43,16 +60,12 @@ trait Anonymize
             return parent::delete();
         }
 
-        $attributes = $this->getAttributes();
-        $original = $this->getRawOriginal();
-        $changes = $this->getChanges();
-        $previous = get_object_vars($this)['previous'] ?? null;
-        $exists = $this->exists;
+        $softDelete = method_exists($this, 'isForceDeleting') && ! $this->isForceDeleting();
 
         try {
-            return $this->getConnection()->transaction(function (): ?bool {
-                if (method_exists($this, 'isForceDeleting') && ! $this->isForceDeleting()) {
-                    $this->anonymize();
+            return $this->anonymizationTransaction(function () use ($softDelete): ?bool {
+                if ($softDelete) {
+                    $this->persistAnonymization();
                 }
 
                 $deleted = parent::delete();
@@ -62,22 +75,9 @@ trait Anonymize
                 }
 
                 return $deleted;
-            });
-        } catch (Throwable $exception) {
-            $this->setRawAttributes($attributes);
-            $this->original = $original;
-            $this->changes = $changes;
-            $this->exists = $exists;
-
-            if ($previous !== null) {
-                $this->previous = $previous;
-            }
-
-            if ($exception instanceof DeletionCancelled) {
-                return false;
-            }
-
-            throw $exception;
+            }, refresh: $softDelete);
+        } catch (DeletionCancelled) {
+            return false;
         }
     }
 
@@ -96,10 +96,23 @@ trait Anonymize
             throw new InvalidArgumentException('Batch deletion requires an unpaginated query. Filter by primary keys instead of using limit or offset.');
         }
 
-        $deleted = 0;
+        $batch = (clone $query)->reorder();
+        $conditions = $batch->getQuery();
 
-        (clone $query)->reorder()->chunkById($chunkSize, function (Collection $models) use (&$deleted): void {
+        // Apply the ID cursor to the entire predicate, including ungrouped ORs.
+        if ($conditions->wheres !== []) {
+            $batch->setQuery($conditions->cloneWithout(['wheres'])
+                ->cloneWithoutBindings(['where'])
+                ->addNestedWhereQuery($conditions));
+        }
+
+        $deleted = 0;
+        $batch->chunkById($chunkSize, function (Collection $models) use (&$deleted): void {
             foreach ($models as $model) {
+                if ($model->getKey() === null) {
+                    throw new InvalidArgumentException('Batch deletion requires the primary key.');
+                }
+
                 if ($model->anonymizeAndDelete()) {
                     $deleted++;
                 }

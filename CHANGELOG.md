@@ -4,6 +4,10 @@ All notable changes to this package are documented here.
 
 ## Unreleased
 
+- Reload and lock persisted rows before applying rules, preserve pending local edits and restore model state when saving fails.
+- Clear previous values after a successful anonymization and reset force deletion mode when a deletion fails.
+- Group batch predicates before cursor pagination, reject missing keys and reload partially selected rows.
+- Test row locks on MySQL and PostgreSQL, fix Windows and Laravel 12 compatibility jobs and raise PHPStan to level 8.
 - Added Laravel 13 support.
 - Added transactional instance deletion, including quiet deletes, with rollback when deletion is refused or fails.
 - Added explicit anonymizeAndDelete() and chunked anonymizeAndDeleteQuery() operations.
