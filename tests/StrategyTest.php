@@ -144,6 +144,10 @@ it('supports callables accepting zero to two arguments', function () {
     $service->anonymize($user, ['name' => 'strtoupper']);
     expect($user->name)->toBe('ZERO');
 
+    $user->name = ' Jane ';
+    $service->anonymize($user, ['name' => 'trim']);
+    expect($user->name)->toBe('Jane');
+
     $service->anonymize($user, ['name' => fn ($value, $model) => $model === $user ? 'two' : 'bad']);
     expect($user->name)->toBe('two');
 });

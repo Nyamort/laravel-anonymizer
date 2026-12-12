@@ -4,6 +4,9 @@ All notable changes to this package are documented here.
 
 ## Unreleased
 
+- Target individual array-cast JSON fields with dot paths, indices and wildcards. Invalid or overlapping rules now report their paths.
+- Preview replacements on a copy with `previewAnonymization()` and leave explicit `keep` rules unchanged.
+- Opt into idempotent saves and deletes using a dedicated nullable timestamp returned by `anonymizedAtColumn()`.
 - Reload and lock persisted rows before applying rules, preserve pending local edits and restore model state when saving fails.
 - Clear previous values after a successful anonymization and reset force deletion mode when a deletion fails.
 - Group batch predicates before cursor pagination, reject missing keys and reload partially selected rows.

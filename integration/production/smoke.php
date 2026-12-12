@@ -72,6 +72,11 @@ $user = ProductionUser::create([
     'pseudonym' => 'Jane Doe',
 ]);
 
+$service = $app->make(LaravelAnonymizer::class);
+if ($service->preview($user, ['meta.city' => 'null']) !== ['meta.city' => null] || $user->meta['city'] !== 'Paris') {
+    throw new RuntimeException('JSON previews should leave the original attributes intact.');
+}
+
 $user->deleteQuietly();
 $stored = ProductionUser::withTrashed()->findOrFail($user->id);
 
@@ -89,7 +94,6 @@ if (! $stored->trashed()
     throw new RuntimeException('Production anonymization did not transform every attribute correctly.');
 }
 
-$service = $app->make(LaravelAnonymizer::class);
 $service->anonymize($stored, ['name' => fn ($value, $model) => $model === $stored ? strtoupper($value) : 'unexpected']);
 
 if ($stored->name !== '[ANONYMOUS]') {

@@ -55,6 +55,7 @@ class TestCase extends Orchestra
                     $table->text('note')->nullable();
                     $table->json('meta')->nullable();
                     $table->string('phone')->nullable();
+                    $table->timestamp('anonymized_at')->nullable();
                     $table->timestamps();
                     $table->softDeletes();
                 });

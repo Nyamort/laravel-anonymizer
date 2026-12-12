@@ -67,9 +67,66 @@ $user->anonymize();      // Transform and save quietly.
 $user->anonymize(false); // Transform in memory only.
 ```
 
-Saving an existing model reloads its row inside a transaction, using `lockForUpdate()` on databases that support row locks. Rules see the latest stored attributes plus any pending local edits. As with a regular Eloquent save, other dirty attributes are persisted too. Calling anonymization again regenerates random values and hashes the current values again.
+Saving an existing model reloads its row inside a transaction, using `lockForUpdate()` on databases that support row locks. Rules see the latest stored attributes plus any pending local edits. As with a regular Eloquent save, other dirty attributes are persisted too. By default, calling anonymization again regenerates random values and hashes the current values again.
 
 If a save fails, the transaction rolls back and the instance recovers its previous state, including unsaved edits. A save that returns `false` raises `AnonymizationSaveFailed`. A missing row raises `ModelNotFoundException`. After a successful write, the package clears Eloquent's `getPrevious()` history where available, before deletion observers run. In-memory transformations leave the original attributes available until saved.
+
+## JSON paths and previews
+
+With an Eloquent `array` cast, use dot paths to target individual keys. A `*` matches all keys or indices at one level. The remaining fields keep their values.
+
+```php
+class DocumentationProfile extends DocumentationUser
+{
+    protected function anonymizationRules(): array
+    {
+        return [
+            'name' => 'mask',
+            'email' => 'email',
+            'meta.device.ip' => 'null',
+            'meta.contacts.*.email' => 'mask',
+            'meta.country' => 'keep',
+        ];
+    }
+
+    protected function anonymizedAtColumn(): ?string
+    {
+        return 'anonymized_at';
+    }
+}
+```
+
+Missing paths and null parents are left alone. An existing null leaf is passed to the strategy. A non-array parent, an empty path segment or overlapping rules such as `meta` and `meta.device.ip` raise `InvalidAnonymizationRule`. Dots and asterisks have special meaning. Use a rule on the entire array for literal keys containing these characters.
+
+```php
+$profile = DocumentationProfile::findOrFail(1);
+$preview = $profile->previewAnonymization();
+// e.g. $preview['meta.contacts.0.email'] === '[anonymous]'
+```
+
+The preview evaluates strategies on a copy of the loaded model. It returns replacements indexed by concrete paths, omitting `keep` rules and untouched siblings. It does not save, run assignment mutators or check database constraints. Random values can differ on the actual run. Keep custom strategies free of side effects and treat preview values as sensitive.
+
+## Making retries idempotent
+
+The optional `anonymizedAtColumn()` override above requires a dedicated nullable timestamp column. Add it to the model's table before enabling the override.
+
+```php
+\Illuminate\Support\Facades\Schema::table('users', function (\Illuminate\Database\Schema\Blueprint $table) {
+    $table->timestamp('anonymized_at')->nullable();
+});
+```
+
+The marker is written with the transformed fields. Subsequent saved calls recheck it under the row lock, even on a stale instance. A marked record skips transformation and saving pending edits, and can still be soft deleted. Restoring it keeps the marker. In-memory calls and previews never set it.
+
+```php
+$profile->anonymize();
+$profile->isAnonymized();       // true
+$profile->previewAnonymization(); // []
+$profile->anonymize();          // Already marked, no second write.
+$profile->anonymize(force: true); // Explicitly transform the current values again.
+```
+
+Use this feature when anonymization is terminal. If your application accepts new personal data after anonymization, clear the marker when saving that data or explicitly reprocess the model. The marker records a prior write and does not inspect the current content. Without the override no schema change is needed and `isAnonymized()` returns false.
 
 ## Deletion
 
@@ -105,6 +162,7 @@ Direct `Model::where(...)->delete()`, SQL deletes, and database cascades do not 
 
 | Alias | Result |
 | --- | --- |
+| `keep` | Leave this field unchanged and omit it from the preview |
 | `mask`, `string` | Configured `mask_string`, default `[anonymous]` |
 | `email` | `anonymous+<uuid>@<email_domain>`, default domain `example.test` |
 | `null` | `null`; the column must be nullable |
@@ -152,7 +210,7 @@ return [
 
 Custom classes are resolved through Laravel's container, including their constructor dependencies. Use class names in configuration so that `php artisan config:cache` works.
 
-Rules also accept closures, invokable objects, callable arrays, and function/static method names. Callables receive zero to two arguments: the current value and the model. Callables that require more arguments are rejected.
+Rules also accept closures, invokable objects, callable arrays, and function/static method names. Callables receive up to two arguments, the current value and the model. Native functions such as `trim` receive only the value when their second parameter is optional. Callables that require more arguments are rejected before any strategy runs.
 
 ### Literal values and invalid rules
 
@@ -174,10 +232,11 @@ Unknown aliases and non-callable rule definitions throw `InvalidArgumentExceptio
 
 ```php
 $anonymizer = app(\Nyamort\LaravelAnonymizer\LaravelAnonymizer::class);
+$preview = $anonymizer->preview($user, ['meta.city' => 'mask']);
 $anonymizer->anonymize($user, ['name' => 'mask']); // In memory only.
 ```
 
-The facade `Nyamort\LaravelAnonymizer\Facades\LaravelAnonymizer` exposes the same method. Resolve the service through the container; its constructor receives the strategy registry. Services are resolved afresh to avoid retaining a previous application's configuration in long-running workers.
+The facade `Nyamort\LaravelAnonymizer\Facades\LaravelAnonymizer` exposes both methods. Direct service calls use the supplied rules in memory, independently of any marker. Resolve the service through the container to use the current application's configuration.
 
 ## Development
 
