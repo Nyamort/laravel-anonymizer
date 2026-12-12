@@ -23,6 +23,7 @@ class User extends Model
         'meta' => 'array',
     ];
 
+    /** @var array<string, string> */
     protected array $anonymize = [
         'name' => 'mask',
         'email' => 'email',

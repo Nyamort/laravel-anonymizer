@@ -42,13 +42,6 @@ jobs:
         php: ['8.4', '8.5']
         laravel: ['13.*', '12.*', '11.*']
         stability: [prefer-lowest, prefer-stable]
-        include:
-          - laravel: '13.*'
-            testbench: '11.*'
-          - laravel: '12.*'
-            testbench: '10.*'
-          - laravel: '11.*'
-            testbench: '9.*'
 
     name: P${{ matrix.php }} - L${{ matrix.laravel }} - ${{ matrix.stability }} - ${{ matrix.os }}
 
@@ -60,12 +53,12 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          extensions: dom, curl, libxml, mbstring, zip, pdo, pdo_sqlite
+          extensions: dom, curl, fileinfo, libxml, mbstring, zip, pdo, pdo_sqlite
           coverage: none
 
       - name: Install dependencies
         run: |
-          composer require "laravel/framework:${{ matrix.laravel }}" "orchestra/testbench:${{ matrix.testbench }}" --dev --no-interaction --no-update
+          composer require "laravel/framework:${{ matrix.laravel }}" --dev --no-interaction --no-update
           composer update --${{ matrix.stability }} --prefer-dist --no-interaction
 
       - name: Execute tests

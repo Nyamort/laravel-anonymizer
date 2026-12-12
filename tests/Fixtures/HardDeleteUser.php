@@ -13,5 +13,6 @@ class HardDeleteUser extends Model
 
     protected $guarded = [];
 
+    /** @var array<string, string> */
     protected array $anonymize = ['name' => 'invalid_strategy'];
 }
