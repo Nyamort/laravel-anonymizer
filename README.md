@@ -316,6 +316,18 @@ composer install --working-dir=integration/production --no-dev
 php integration/production/smoke.php
 ```
 
+### Benchmarks
+
+Run `composer benchmark` to measure both `anonymizer:run` and `anonymizeAndDeleteQuery()` on 10,000 and 100,000 synthetic rows. For a smaller sample, pass one or more row counts.
+
+```bash
+composer benchmark -- 250 1000
+```
+
+Each scenario uses an isolated SQLite database in memory, chunks of 100, a unique email column, a hash, a mask and a targeted JSON replacement. The timer excludes data generation and verification. Each run checks every row before reporting elapsed time, rows per second and peak allocated PHP memory. Native SQLite memory is excluded. Compare runs on the same machine and PHP version. CI checks the scenarios on 250 rows without imposing a timing threshold.
+
+### Compatibility
+
 CI checks PHP 8.4/8.5 with Laravel 11/12/13, lowest/latest dependencies, and Linux/Windows. Laravel 11 and minimum-dependency jobs allow Composer to install versions with known advisories solely inside isolated compatibility tests. It also checks production consumer installations, static analysis, and formatting on pushes and pull requests.
 
 ## Changelog and license
