@@ -10,6 +10,7 @@ use Nyamort\LaravelAnonymizer\Strategies\EmptyArrayStrategy;
 use Nyamort\LaravelAnonymizer\Strategies\EmptyStringStrategy;
 use Nyamort\LaravelAnonymizer\Strategies\HashStrategy;
 use Nyamort\LaravelAnonymizer\Strategies\HmacStrategy;
+use Nyamort\LaravelAnonymizer\Strategies\KeepStrategy;
 use Nyamort\LaravelAnonymizer\Strategies\MaskStrategy;
 use Nyamort\LaravelAnonymizer\Strategies\NullStrategy;
 use Nyamort\LaravelAnonymizer\Strategies\PhoneStrategy;
@@ -19,6 +20,7 @@ use Nyamort\LaravelAnonymizer\Strategies\UuidStrategy;
 class StrategyRegistry
 {
     private const array DEFAULTS = [
+        'keep' => KeepStrategy::class,
         'mask' => MaskStrategy::class,
         'string' => MaskStrategy::class,
         'null' => NullStrategy::class,

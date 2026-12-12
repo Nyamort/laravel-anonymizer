@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use InvalidArgumentException;
 use Nyamort\LaravelAnonymizer\Exceptions\AnonymizationSaveFailed;
 use Nyamort\LaravelAnonymizer\Exceptions\DeletionCancelled;
+use Nyamort\LaravelAnonymizer\Exceptions\InvalidAnonymizationRule;
 use Nyamort\LaravelAnonymizer\LaravelAnonymizer;
 
 /**
@@ -25,23 +26,76 @@ trait Anonymize
         return get_object_vars($this)['anonymize'] ?? [];
     }
 
-    public function anonymize(bool $save = true): void
+    protected function anonymizedAtColumn(): ?string
+    {
+        return null;
+    }
+
+    public function isAnonymized(): bool
+    {
+        $column = $this->anonymizedAtColumn();
+
+        return $column !== null && $this->getRawOriginal($column) !== null;
+    }
+
+    /** @return array<string, mixed> */
+    public function previewAnonymization(bool $force = false): array
+    {
+        $copy = clone $this;
+        $rules = $copy->pendingAnonymizationRules($force);
+
+        return $rules === null ? [] : app(LaravelAnonymizer::class)->preview($copy, $rules);
+    }
+
+    public function anonymize(bool $save = true, bool $force = false): void
     {
         if (! $save) {
-            app(LaravelAnonymizer::class)->anonymize($this, $this->anonymizationRules());
+            if (($rules = $this->pendingAnonymizationRules($force)) !== null) {
+                app(LaravelAnonymizer::class)->anonymize($this, $rules);
+            }
 
             return;
         }
 
-        $this->anonymizationTransaction($this->persistAnonymization(...));
+        $this->anonymizationTransaction(fn () => $this->persistAnonymization($force));
     }
 
-    private function persistAnonymization(): void
+    /** @return array<string, mixed>|null */
+    private function pendingAnonymizationRules(bool $force): ?array
     {
-        $this->anonymize(false);
+        $rules = $this->anonymizationRules();
+        $column = $this->anonymizedAtColumn();
 
-        if (! $this->saveQuietly()) {
-            throw new AnonymizationSaveFailed('The model refused to save its anonymized attributes.');
+        if ($column !== null) {
+            $reserved = [$this->getKeyName(), $this->getCreatedAtColumn(), $this->getUpdatedAtColumn()];
+            if (method_exists($this, 'getDeletedAtColumn')) {
+                $reserved[] = $this->getDeletedAtColumn();
+            }
+
+            foreach (array_keys($rules) as $path) {
+                $reserved[] = explode('.', (string) $path, 2)[0];
+            }
+
+            if ($column === '' || str_contains($column, '.') || in_array($column, $reserved, true)) {
+                throw new InvalidAnonymizationRule('Use a dedicated timestamp column for the anonymization marker.');
+            }
+        }
+
+        return ! $force && $this->isAnonymized() ? null : $rules;
+    }
+
+    private function persistAnonymization(bool $force = false): void
+    {
+        if (($rules = $this->pendingAnonymizationRules($force)) !== null) {
+            app(LaravelAnonymizer::class)->anonymize($this, $rules);
+
+            if (($column = $this->anonymizedAtColumn()) !== null) {
+                $this->setAttribute($column, $this->freshTimestampString());
+            }
+
+            if (! $this->saveQuietly()) {
+                throw new AnonymizationSaveFailed('The model refused to save its anonymized attributes.');
+            }
         }
 
         if (isset(get_object_vars($this)['previous'])) {
