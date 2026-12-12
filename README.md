@@ -128,6 +128,45 @@ $profile->anonymize(force: true); // Explicitly transform the current values aga
 
 Use this feature when anonymization is terminal. If your application accepts new personal data after anonymization, clear the marker when saving that data or explicitly reprocess the model. The marker records a prior write and does not inspect the current content. Without the override no schema change is needed and `isAnonymized()` returns false.
 
+## Owned relations
+
+List the relationship methods whose records should be anonymized. Each related model uses its own rules. For example, a user can own several contacts linked by `contacts.user_id`.
+
+```php
+class DocumentationContact extends \Illuminate\Database\Eloquent\Model
+{
+    use \Nyamort\LaravelAnonymizer\Concerns\Anonymize;
+
+    protected $table = 'contacts';
+
+    protected function anonymizationRules(): array
+    {
+        return ['detail' => 'mask'];
+    }
+}
+
+class DocumentationContactOwner extends DocumentationUser
+{
+    public function contacts(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(DocumentationContact::class, 'user_id');
+    }
+
+    protected function anonymizationRelations(): array
+    {
+        return ['contacts'];
+    }
+}
+```
+
+Calling `anonymize()` or soft deleting the owner transforms the matching contacts without deleting them. Each root operation and its descendants share a database transaction. A failed strategy or vetoed deletion rolls back their writes together.
+
+- Use public `hasOne`, `hasMany`, `morphOne` or `morphMany` relations on the same connection. Shared parents and many-to-many relations are rejected. Only declare records the model owns.
+- The package queries each relation afresh, respects scopes, locks rows on supported databases and reads collections in primary-key order in groups of 100. Use unpaginated relations. Cycles and duplicate paths visit a stored row once per root.
+- The owner drops its loaded relation cache after processing. Refresh any separate instances retained by the application. In-memory `anonymize(false)` changes only the current model.
+- Previews read the declared relations and use keys such as `contacts.0.detail`. The index is a position, not a database ID. Single relations use keys such as `address.city`.
+- Each model checks its own timestamp marker. A marked parent still visits children added later. Configure a marker on each model that should skip repeated transformations. Explicit `force: true` applies throughout the operation.
+
 ## Deletion
 
 ```php
@@ -154,7 +193,7 @@ $deleted = DocumentationUser::anonymizeAndDeleteQuery(
 );
 ```
 
-Pass an unpaginated query for the same model that includes its primary key. The batch groups filter conditions before adding the primary-key cursor, so a refused row in an `orWhere()` cannot block later rows. Each soft delete reloads the full row in its own transaction. Refused deletions are skipped and the return value counts successful deletions. An exception stops the batch, while previous successful transactions remain committed.
+Pass an unpaginated query for the same model that includes its primary key. Queries using unions are rejected. The batch groups filter conditions before adding the primary-key cursor, so a refused row in an `orWhere()` cannot block later rows. Each soft delete reloads the full row in its own transaction. Refused deletions are skipped and the return value counts successful deletions. An exception stops the batch, while previous successful transactions remain committed.
 
 Direct `Model::where(...)->delete()`, SQL deletes, and database cascades do not run the anonymizer. Only attributes declared in the model's rules are transformed.
 

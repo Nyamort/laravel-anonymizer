@@ -1,5 +1,7 @@
 <?php
 
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
 use Nyamort\LaravelAnonymizer\Contracts\AnonymizationStrategy;
 use Nyamort\LaravelAnonymizer\Tests\Fixtures\User;
 use Symfony\Component\Process\Process;
@@ -48,4 +50,20 @@ it('compiles the PHP examples and checks their strategy contracts', function () 
     expect($profile->isAnonymized())->toBeTrue()
         ->and($profile->previewAnonymization())->toBe([])
         ->and($profile->fresh()->meta['country'])->toBe('FR');
+
+    $schema = Schema::connection('testing');
+    $schema->create('contacts', function (Blueprint $table): void {
+        $table->id();
+        $table->unsignedBigInteger('user_id');
+        $table->string('detail');
+        $table->timestamps();
+    });
+    $this->beforeApplicationDestroyed(fn () => $schema->drop('contacts'));
+    $owner = DocumentationContactOwner::findOrFail($profile->id);
+    $contact = new DocumentationContact;
+    $contact->detail = 'private';
+    $owner->contacts()->save($contact);
+    expect($owner->previewAnonymization()['contacts.0.detail'])->toBe('[anonymous]');
+    $owner->anonymize();
+    expect($contact->fresh()->detail)->toBe('[anonymous]');
 });
